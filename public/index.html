@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Türkiye Monopoly - Online</title>
+<style>
+  * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+  body { margin: 0; padding: 14px; background: #1e272e; color: #fff; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+  h1 { margin: 0 0 10px; font-size: 22px; }
+  #lobby { background: #2f3640; padding: 22px; border-radius: 12px; width: 100%; max-width: 420px; text-align: center; }
+  #lobby input { width: 100%; padding: 10px; margin: 7px 0; border-radius: 6px; border: none; }
+  .btn { background: #00b894; color: #fff; border: none; padding: 9px 13px; border-radius: 6px; font-weight: bold; cursor: pointer; margin: 3px; font-size: 13px; }
+  .btn:disabled { background: #636e72; cursor: not-allowed; }
+  .btn-blue { background: #0984e3; } .btn-red { background: #d63031; } .btn-orange { background: #e67e22; } .btn-purple { background: #6c5ce7; }
+  #game { display: none; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: 1280px; width: 100%; }
+  #board { display: grid; grid-template-columns: repeat(6, 110px); grid-template-rows: repeat(6, 110px); gap: 2px; background: #2f3640; border: 4px solid #2f3640; border-radius: 8px; }
+  .cell { background: #f4f7f5; color: #2f3640; display: flex; flex-direction: column; justify-content: space-between; padding: 4px; font-size: 10px; text-align: center; }
+  .cell.mortgaged { background: #dfe6e9; opacity: 0.7; }
+  .color-bar { height: 16px; margin: -4px -4px 2px; width: calc(100% + 8px); display: flex; align-items: center; justify-content: center; font-size: 9px; }
+  .owner-badge { font-size: 9px; color: #fff; padding: 1px 4px; border-radius: 3px; display: inline-block; }
+  .tokens { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; min-height: 14px; }
+  .token { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #fff; }
+  #center { grid-column: 2 / 6; grid-row: 2 / 6; background: #cde6d0; color: #2f3640; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; text-align: center; }
+  #log { width: 100%; height: 130px; background: rgba(255,255,255,.9); border-radius: 6px; padding: 6px; overflow-y: auto; text-align: left; font-size: 11px; margin-top: 8px; }
+  #sidebar { background: #2f3640; padding: 12px; border-radius: 10px; width: 340px; height: fit-content; }
+  .player-card { background: #353b48; padding: 8px; border-radius: 7px; margin-bottom: 7px; border-left: 5px solid #fff; font-size: 12px; }
+  .player-card.active { background: #485460; }
+  .side-box { background: #1e272e; padding: 9px; border-radius: 7px; margin-top: 9px; font-size: 11px; }
+  .side-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid #2f3640; }
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.72); align-items: center; justify-content: center; z-index: 99; }
+  .modal { background: #2f3640; padding: 18px; border-radius: 10px; width: 95%; max-width: 440px; }
+  .trade-cols { display: flex; gap: 10px; margin: 10px 0; }
+  .trade-col { flex: 1; background: #353b48; padding: 8px; border-radius: 6px; font-size: 12px; }
+  @media (max-width: 1080px) {
+    #board { grid-template-columns: repeat(6, 60px); grid-template-rows: repeat(6, 60px); }
+    .color-bar { height: 11px; font-size: 7px; }
+    #log { height: 80px; font-size: 10px; }
+  }
+</style>
+</head>
+<body>
+<h1>🎲 TÜRKİYE MONOPOLY (ONLINE)</h1>
+
+<div id="lobby">
+  <input id="playerName" placeholder="Adınız" value="Oyuncu">
+  <button class="btn" style="width:100%" onclick="createRoom()">Yeni Oda Kur</button>
+  <hr style="border-color:#485460; margin:14px 0;">
+  <input id="roomInput" placeholder="Oda Kodu (ör. A7K3P)">
+  <button class="btn btn-blue" style="width:100%" onclick="joinRoom()">Odaya Katıl</button>
+</div>
+
+<div id="game">
+  <div id="board">
+    <div id="center">
+      <div style="font-weight:bold;">Oda: <span id="roomCode">-</span></div>
+      <h3 id="turnTitle" style="margin:4px 0;">Sıra: -</h3>
+      <div id="diceDisplay" style="font-size:28px; font-weight:bold;">🎲 - -</div>
+      <div id="hostControls" style="display:none; margin-bottom:6px;">
+        <button class="btn" onclick="socket.emit('startGame', { roomId })">Oyunu Başlat</button>
+      </div>
+      <div>
+        <button class="btn btn-blue" id="rollBtn" onclick="socket.emit('rollDice', { roomId })" disabled>Zar At</button>
+        <button class="btn" id="buyBtn" onclick="socket.emit('buyProperty', { roomId })" disabled>Satın Al</button>
+        <button class="btn btn-orange" id="tradeBtn" onclick="openTrade()">Takas</button>
+        <button class="btn btn-red" id="endBtn" onclick="socket.emit('endTurn', { roomId })" disabled>Turu Bitir</button>
+      </div>
+      <div id="log"></div>
+    </div>
+  </div>
+
+  <div id="sidebar">
+    <h3 style="margin:0 0 8px; font-size:15px;">Oyuncular</h3>
+    <div id="playersList"></div>
+    <div class="side-box"><b>🏠 Ev / Otel</b><div id="buildList"></div></div>
+    <div class="side-box"><b>🏦 İpotek</b><div id="mortgageList"></div></div>
+  </div>
+</div>
+
+<!-- Takas Gönder Modal -->
+<div class="modal-bg" id="tradeModal">
+  <div class="modal">
+    <h3>🤝 Takas Teklifi</h3>
+    <select id="tradeTarget" onchange="renderTradeProps()" style="width:100%; padding:6px; margin-bottom:8px;"></select>
+    <div class="trade-cols">
+      <div class="trade-col">
+        <b>Vereceğin</b>
+        <input type="number" id="offerMoney" min="0" value="0" style="width:100%; margin:4px 0;">
+        <div id="offerProps"></div>
+      </div>
+      <div class="trade-col">
+        <b>İstediğin</b>
+        <input type="number" id="reqMoney" min="0" value="0" style="width:100%; margin:4px 0;">
+        <div id="reqProps"></div>
+      </div>
+    </div>
+    <div style="text-align:right;">
+      <button class="btn btn-red" onclick="closeTrade()">İptal</button>
+      <button class="btn" onclick="sendTrade()">Gönder</button>
+    </div>
+  </div>
+</div>
+
+<!-- Gelen Takas Onay Modal -->
+<div class="modal-bg" id="incomingTradeModal">
+  <div class="modal">
+    <h3>📩 Gelen Takas Teklifi</h3>
+    <div id="incomingText" style="font-size:13px; margin:10px 0;"></div>
+    <div style="text-align:right;">
+      <button class="btn btn-red" onclick="socket.emit('respondTrade', { roomId, accept: false })">Reddet</button>
+      <button class="btn" onclick="socket.emit('respondTrade', { roomId, accept: true })">Kabul Et</button>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let roomId = null;
+let myId = null;
+let latestState = null;
+
+function createRoom() {
+  socket.emit('createRoom', { name: document.getElementById('playerName').value });
+}
+function joinRoom() {
+  socket.emit('joinRoom', {
+    roomId: document.getElementById('roomInput').value,
+    name: document.getElementById('playerName').value
+  });
+}
+
+socket.on('errorMsg', msg => alert(msg));
+socket.on('joinedRoom', data => {
+  roomId = data.roomId;
+  myId = data.playerId;
+  document.getElementById('lobby').style.display = 'none';
+  document.getElementById('game').style.display = 'flex';
+  document.getElementById('roomCode').innerText = roomId;
+  buildBoardSkeleton();
+});
+
+function buildBoardSkeleton() {
+  const boardEl = document.getElementById('board');
+  for (let i = 0; i < 20; i++) {
+    const div = document.createElement('div');
+    div.className = 'cell';
+    div.id = `cell-${i}`;
+    boardEl.appendChild(div);
+  }
+}
+
+function getRent(cell) {
+  if (cell.mortgaged) return 0;
+  return cell.rent * [1, 2, 3, 4, 5, 7][cell.houses || 0];
+}
+function hasFullGroup(board, pid, group) {
+  return board.filter(c => c.group === group).every(c => c.owner === pid && !c.mortgaged);
+}
+
+socket.on('stateUpdate', state => {
+  latestState = state;
+  const active = state.players[state.currentPlayer];
+  const isMyTurn = state.started && !state.winner && active?.id === myId;
+
+  document.getElementById('hostControls').style.display = (!state.started && myId === 0) ? 'block' : 'none';
+  document.getElementById('turnTitle').innerHTML = state.winner
+    ? `🏆 Kazanan: ${state.winner}`
+    : `Sıra: <span style="color:${active?.color || '#000'}">${active?.name || '-'}</span> ${isMyTurn ? '(SEN)' : ''}`;
+  document.getElementById('diceDisplay').innerText = state.diceText;
+
+  document.getElementById('rollBtn').disabled = !(isMyTurn && state.canRoll);
+  document.getElementById('buyBtn').disabled = !(isMyTurn && state.canBuy);
+  document.getElementById('endBtn').disabled = !(isMyTurn && state.canEnd);
+  document.getElementById('tradeBtn').disabled = !state.started || !!state.winner || !!state.pendingTrade;
+
+  state.board.forEach(cell => {
+    const el = document.getElementById(`cell-${cell.id}`);
+    el.style.gridRow = cell.pos[0];
+    el.style.gridColumn = cell.pos[1];
+    el.className = `cell ${cell.mortgaged ? 'mortgaged' : ''}`;
+    const barTxt = cell.mortgaged ? 'İPOTEK' : (cell.houses === 5 ? '🏨' : '🏠'.repeat(cell.houses || 0));
+    const owner = cell.owner !== undefined ? state.players[cell.owner] : null;
+    const tokens = state.players.filter(p => !p.bankrupt && p.pos === cell.id)
+      .map(p => `<div class="token" style="background:${p.color}"></div>`).join('');
+    el.innerHTML = `
+      ${cell.color ? `<div class="color-bar" style="background:${cell.color}">${barTxt}</div>` : ''}
+      <div style="font-weight:bold;">${cell.name}</div>
+      <div>${cell.price ? (cell.owner !== undefined ? `Kira:${getRent(cell)}₺` : `${cell.price}₺`) : ''}</div>
+      <div>${owner ? `<span class="owner-badge" style="background:${owner.color}">${owner.name.slice(0,6)}</span>` : ''}</div>
+      <div class="tokens">${tokens}</div>
+    `;
+  });
+
+  document.getElementById('playersList').innerHTML = state.players.map((p, i) => `
+    <div class="player-card ${i === state.currentPlayer ? 'active' : ''}" style="border-left-color:${p.color}; opacity:${p.bankrupt ? .45 : 1}">
+      <div style="display:flex;justify-content:space-between;font-weight:bold;">
+        <span>${p.name} ${p.id === myId ? '(Sen)' : ''} ${p.jailTurns > 0 ? '🔒' : ''}</span>
+        <span>${p.money}₺</span>
+      </div>
+      <div style="font-size:10px;color:#dcdde1;">Mülkler: ${p.props.map(id => state.board[id].name).join(', ') || 'Yok'}</div>
+    </div>
+  `).join('');
+
+  const me = state.players[myId];
+  const buildList = document.getElementById('buildList');
+  const mortList = document.getElementById('mortgageList');
+  if (me && !me.bankrupt) {
+    const buildable = me.props.map(id => state.board[id]).filter(c => hasFullGroup(state.board, me.id, c.group) && c.houses < 5);
+    buildList.innerHTML = buildable.map(c => `
+      <div class="side-row">
+        <span>${c.name} (${c.houses}/4)</span>
+        <button class="btn" style="padding:2px 6px;font-size:10px;" ${(!isMyTurn || me.money < c.houseCost) ? 'disabled' : ''}
+          onclick="socket.emit('buildHouse',{roomId,cellId:${c.id}})">${c.houseCost}₺</button>
+      </div>
+    `).join('') || 'Uygun grup yok.';
+
+    mortList.innerHTML = me.props.map(id => {
+      const c = state.board[id];
+      const val = Math.floor(c.price / 2);
+      const un = Math.floor(val * 1.1);
+      return c.mortgaged
+        ? `<div class="side-row"><span>${c.name} (İpotek)</span><button class="btn btn-purple" style="padding:2px 6px;font-size:10px;" ${(!isMyTurn || me.money < un) ? 'disabled' : ''} onclick="socket.emit('toggleMortgage',{roomId,cellId:${c.id}})">-${un}₺</button></div>`
+        : `<div class="side-row"><span>${c.name}</span><button class="btn btn-orange" style="padding:2px 6px;font-size:10px;" ${(!isMyTurn || c.houses > 0) ? 'disabled' : ''} onclick="socket.emit('toggleMortgage',{roomId,cellId:${c.id}})">+${val}₺</button></div>`;
+    }).join('') || 'Mülk yok.';
+  }
+
+  document.getElementById('log').innerHTML = state.logs.map(l => `<div>${l}</div>`).join('');
+
+  const incModal = document.getElementById('incomingTradeModal');
+  if (state.pendingTrade && state.pendingTrade.toId === myId) {
+    const t = state.pendingTrade;
+    const from = state.players[t.fromId];
+    document.getElementById('incomingText').innerHTML = `
+      <b>${from.name}</b> teklifi:<br>
+      Verilen: ${t.offerMoney}₺, ${t.offerProps.map(id => state.board[id].name).join(', ') || 'Mülk yok'}<br>
+      İstenen: ${t.reqMoney}₺, ${t.reqProps.map(id => state.board[id].name).join(', ') || 'Mülk yok'}
+    `;
+    incModal.style.display = 'flex';
+  } else {
+    incModal.style.display = 'none';
+  }
+});
+
+function openTrade() {
+  if (!latestState) return;
+  const sel = document.getElementById('tradeTarget');
+  sel.innerHTML = latestState.players.filter(p => p.id !== myId && !p.bankrupt)
+    .map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  if (!sel.options.length) return;
+  renderTradeProps();
+  document.getElementById('tradeModal').style.display = 'flex';
+}
+function closeTrade() { document.getElementById('tradeModal').style.display = 'none'; }
+function renderTradeProps() {
+  const targetId = +document.getElementById('tradeTarget').value;
+  const me = latestState.players[myId];
+  const target = latestState.players[targetId];
+  document.getElementById('offerProps').innerHTML = me.props.map(id => `<label><input type="checkbox" class="oProp" value="${id}"> ${latestState.board[id].name}</label><br>`).join('');
+  document.getElementById('reqProps').innerHTML = target.props.map(id => `<label><input type="checkbox" class="rProp" value="${id}"> ${latestState.board[id].name}</label><br>`).join('');
+}
+function sendTrade() {
+  socket.emit('sendTrade', {
+    roomId,
+    targetId: +document.getElementById('tradeTarget').value,
+    offerMoney: +document.getElementById('offerMoney').value || 0,
+    reqMoney: +document.getElementById('reqMoney').value || 0,
+    offerProps: [...document.querySelectorAll('.oProp:checked')].map(e => +e.value),
+    reqProps: [...document.querySelectorAll('.rProp:checked')].map(e => +e.value)
+  });
+  closeTrade();
+}
+</script>
+</body>
+</html>
